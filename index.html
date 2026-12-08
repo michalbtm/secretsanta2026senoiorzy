@@ -24,7 +24,9 @@
     align-items: center;
     justify-content: center;
     padding: 24px;
-    overflow: hidden;
+    min-height: 100%;
+    height: auto;
+    overflow-x: hidden;
   }
   /* delikatny śnieg w tle */
   .snow {
@@ -73,19 +75,65 @@
     color: #666;
     margin-bottom: 8px;
   }
-  input {
+  /* własna lista rozwijana */
+  .combo { position: relative; }
+  .combo input {
     width: 100%;
     font-size: 1.15rem;
     font-family: system-ui, sans-serif;
-    padding: 13px 14px;
+    padding: 13px 52px 13px 52px;
     border: 2px solid #ddd2c0;
     border-radius: 10px;
     background: #fff;
     text-align: center;
     outline: none;
     transition: border-color .15s;
+    -webkit-appearance: none;
+    appearance: none;
   }
-  input:focus { border-color: var(--gold); }
+  .combo input:focus, .combo.open input { border-color: var(--gold); }
+  .combo .toggle {
+    position: absolute;
+    top: 2px; right: 2px; bottom: 2px;
+    width: 46px;
+    border: none;
+    border-left: 1px solid #eee3d2;
+    border-radius: 0 8px 8px 0;
+    background: #faf5ec;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .combo .toggle svg { width: 18px; height: 18px; transition: transform .2s; }
+  .combo.open .toggle svg { transform: rotate(180deg); }
+  .options {
+    display: none;
+    position: absolute;
+    left: 0; right: 0;
+    top: calc(100% + 6px);
+    margin: 0; padding: 6px;
+    list-style: none;
+    background: #fff;
+    border: 2px solid var(--gold);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(0,0,0,.18);
+    max-height: 260px;
+    overflow-y: auto;
+    z-index: 10;
+    text-align: center;
+  }
+  .combo.open .options { display: block; }
+  .options li {
+    font-family: system-ui, sans-serif;
+    font-size: 1.05rem;
+    padding: 12px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .options li.active, .options li:hover { background: #f6ecdc; }
+  .options li.empty { color: #999; cursor: default; background: none; }
   button.draw {
     margin-top: 14px;
     width: 100%;
@@ -173,8 +221,13 @@
   <p class="sub">Wpisz lub wybierz swoje imię i sprawdź, komu robisz prezent.</p>
 
   <label for="name">Twoje imię</label>
-  <input id="name" list="people" placeholder="np. Maria" autocomplete="off">
-  <datalist id="people"></datalist>
+  <div class="combo" id="combo">
+    <input id="name" placeholder="np. Maria" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
+    <button type="button" class="toggle" id="toggle" aria-label="Pokaż listę osób">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#8a6d3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <ul class="options" id="options" role="listbox"></ul>
+  </div>
 
   <button class="draw" id="drawBtn">Wylosuj</button>
   <p class="error" id="error"></p>
@@ -242,7 +295,9 @@
 
   // UI
   const input = document.getElementById("name");
-  const list = document.getElementById("people");
+  const combo = document.getElementById("combo");
+  const toggle = document.getElementById("toggle");
+  const options = document.getElementById("options");
   const btn = document.getElementById("drawBtn");
   const err = document.getElementById("error");
   const result = document.getElementById("result");
@@ -250,10 +305,62 @@
   const box = document.getElementById("box");
   const target = document.getElementById("target");
 
-  PEOPLE.forEach(p => {
-    const o = document.createElement("option");
-    o.value = p;
-    list.appendChild(o);
+  // ---- lista rozwijana ----
+  let activeIndex = -1;
+
+  function renderOptions(filter) {
+    const f = norm(filter || "");
+    const items = PEOPLE.filter(p => norm(p).includes(f));
+    options.innerHTML = "";
+    activeIndex = -1;
+    if (!items.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "Brak takiej osoby";
+      options.appendChild(li);
+      return;
+    }
+    items.forEach(p => {
+      const li = document.createElement("li");
+      li.textContent = p;
+      li.setAttribute("role", "option");
+      li.addEventListener("click", () => choose(p));
+      options.appendChild(li);
+    });
+  }
+
+  function openList(filter) {
+    renderOptions(filter);
+    combo.classList.add("open");
+  }
+  function closeList() { combo.classList.remove("open"); }
+
+  function choose(p) {
+    input.value = p;
+    closeList();
+    err.textContent = "";
+    hideResult();
+  }
+
+  function moveActive(dir) {
+    const lis = [...options.querySelectorAll("li:not(.empty)")];
+    if (!lis.length) return;
+    activeIndex = (activeIndex + dir + lis.length) % lis.length;
+    lis.forEach((li, i) => li.classList.toggle("active", i === activeIndex));
+    lis[activeIndex].scrollIntoView({ block: "nearest" });
+  }
+
+  toggle.addEventListener("click", e => {
+    e.stopPropagation();
+    if (combo.classList.contains("open")) closeList();
+    else openList("");   // strzałka zawsze pokazuje pełną listę
+  });
+
+  input.addEventListener("focus", () => openList(input.value));
+  input.addEventListener("click", () => openList(input.value));
+
+  document.addEventListener("click", e => {
+    if (!combo.contains(e.target)) closeList();
   });
 
   function hideResult() {
@@ -282,8 +389,23 @@
   }
 
   btn.addEventListener("click", draw);
-  input.addEventListener("keydown", e => { if (e.key === "Enter") draw(); });
-  input.addEventListener("input", () => { err.textContent = ""; hideResult(); });
+  input.addEventListener("keydown", e => {
+    const open = combo.classList.contains("open");
+    if (e.key === "ArrowDown") { e.preventDefault(); if (!open) openList(input.value); moveActive(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (open) moveActive(-1); }
+    else if (e.key === "Escape") { closeList(); }
+    else if (e.key === "Enter") {
+      const lis = [...options.querySelectorAll("li:not(.empty)")];
+      if (open && activeIndex >= 0 && lis[activeIndex]) { e.preventDefault(); choose(lis[activeIndex].textContent); }
+      else { closeList(); input.blur(); draw(); }
+    }
+  });
+  input.addEventListener("input", () => {
+    err.textContent = "";
+    hideResult();
+    openList(input.value);
+  });
+  btn.addEventListener("click", closeList);
   box.addEventListener("click", reveal);
   box.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); reveal(); } });
 </script>
